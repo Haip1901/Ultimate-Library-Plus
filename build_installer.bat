@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+set "RC=0"
 cd /d "%~dp0"
 title Ultimate Library Plus - Build Installer
 
@@ -22,11 +23,13 @@ if errorlevel 1 goto :fail
 if not exist "app.ico" goto :miss_icon
 echo.
 echo Creating the installer...
-"%ISCC%" /Qp installer.iss
+set "VERARG="
+if defined APP_VERSION set "VERARG=/DAppVersion=%APP_VERSION%"
+"%ISCC%" /Qp %VERARG% installer.iss
 if errorlevel 1 goto :iscc_fail
 echo.
 echo ===== DONE: the installer is in the installer folder =====
-explorer "%~dp0installer"
+if not defined CI explorer "%~dp0installer"
 goto :end
 
 :no_inno
@@ -43,9 +46,10 @@ goto :fail
 echo [ERROR] Inno Setup failed. See the message above.
 goto :fail
 :fail
+set "RC=1"
 echo.
 echo ===== INSTALLER BUILD FAILED =====
 :end
 echo.
-pause
-endlocal
+if not defined CI pause
+endlocal & exit /b %RC%
