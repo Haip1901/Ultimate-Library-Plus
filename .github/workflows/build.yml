@@ -1,0 +1,80 @@
+name: Build
+
+# Push a tag such as v1.0.0 to build and publish a release.
+# Pushes to main and manual runs only upload the files as workflow artifacts.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # mutagen and PyQt6 are intentionally not installed: the tests stub / skip them
+      - run: pip install numpy pillow imageio-ffmpeg
+      - run: python test_dups.py
+
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      PY_PYTHON3: '3.12'   # build_exe.bat uses the "py -3" launcher
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Set version
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          "APP_VERSION=$ver" >> $env:GITHUB_ENV
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      # builds the exe, runs its selftest, then creates the installer
+      - name: Build exe and installer
+        shell: cmd
+        run: call build_installer.bat
+
+      - name: Zip portable version
+        shell: pwsh
+        run: Compress-Archive -Path dist\UltimateLibraryPlus -DestinationPath "installer\UltimateLibraryPlus-$env:APP_VERSION-portable.zip"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: UltimateLibraryPlus-${{ env.APP_VERSION }}
+          path: installer/*
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem installer -File).FullName
+          gh release create $env:GITHUB_REF_NAME $files --title "Ultimate Library Plus $env:APP_VERSION" --generate-notes
+
+      - name: Collect selftest log
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "$env:APPDATA\UltimateLibraryPlus\selftest.log"
+          if (Test-Path $log) { Copy-Item $log selftest.log; Get-Content selftest.log }
