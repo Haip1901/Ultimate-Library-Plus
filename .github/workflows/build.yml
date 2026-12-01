@@ -70,7 +70,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem installer -File).FullName
-          gh release create $env:GITHUB_REF_NAME $files --title "Ultimate Library Plus $env:APP_VERSION" --generate-notes
+          # a release created by hand for this tag already exists: just attach the files
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $files --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME $files --title "Ultimate Library Plus $env:APP_VERSION" --generate-notes
+          }
 
       - name: Collect selftest log
         if: failure()
